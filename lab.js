@@ -3,12 +3,6 @@ let seed=7,rand=()=>((seed=seed*16807%2147483647)/2147483647),noise=()=>rand()+r
 function pen(c,w,h){c.width=w*2;c.height=h*2;let g=c.getContext('2d');g.scale(2,2);return {g,pt(x,y,r,col){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()},line(x,y,u,v,col,l=1){g.strokeStyle=col;g.lineWidth=l;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()},txt(t,x,y){g.fillStyle='#425372';g.font='14px Arial';g.fillText(t,x,y)}}}
 function heroArt(c,mode=-1){
 let w=mode<0?640:400,h=mode<0?450:155,{g,pt,line}=pen(c,w,h);seed=42
-if(mode<0){
-for(let i=-9;i<=9;i++){line(312+26*i-252,285+10*i+95,312+26*i+252,285+10*i-95,'#b5ccf580');line(312-26*i-252,285+10*i-95,312-26*i+252,285+10*i+95,'#b5ccf580')}
-for(let a=-55;a<=55;a++)for(let b=-55;b<=55;b++){
-let u=(a+b)/78,v=(a-b)/78,z=165*Math.exp(-((u-.28)**2*6+(v+.18)**2*4))+85*Math.exp(-((u+.65)**2*9+(v-.2)**2*9))-48*Math.exp(-((u+.1)**2*12+(v-.46)**2*7)),x=314+u*218,y=255+v*91-z
-pt(x,y,1.35+z/160,z>114?'#ff6428':z>95?'#ff965c':z>35?'#1744cb':'#387cff')}
-return}
 let m=mode%6;g.fillStyle=['#e7efff','#fff0e6','#e2f6f3','#f1eaff','#ffedf0','#e5f4ff'][m];g.fillRect(0,0,w,h)
 for(let i=0;i<400;i+=25)line(i,0,i,h,'#758ab31a');for(let i=0;i<h;i+=25)line(0,i,w,i,'#758ab31a')
 if(m===0||m===4){for(let i=0;i<95;i++){let x=rand()*330+35;pt(x,130-x*.27+noise()*44,3.4,blue+'ae')}line(33,121,370,30,orange,3)}
@@ -28,10 +22,42 @@ const specs=[
 ['Window:12:32:22:2','Detection threshold:0.1:1:0.55:0.05']]
 const slider=(s,i)=>{let [l,a,b,c,d]=s.split(':');return '<label>'+l+' '+(b?'<output>'+c+'</output><input class=param type=range min="'+a+'" max="'+b+'" step="'+(d||1)+'" value="'+c+'" oninput="previousElementSibling.value=value;draw()">':'<select class=param onchange="draw()">'+a.split(',').map(o=>'<option>'+o+'</option>').join('')+'</select>')+'</label>'}
 let tick=12,angle=.6,tilt=.42,zoom=1,three=false,timer,baseline='',labId
+let direction=1,autoInput,walk=1
 function stop(){clearInterval(timer);timer=null;if($('#play'))$('#play').textContent='Play'}
-function play(){if(timer)return stop();if(tick>=12)tick=0;$('#play').textContent='Pause';draw();timer=setInterval(()=>{tick++;draw();if(tick>=12)stop()},440)}
-function initLab(i){labId=i;tick=12;three=i===16;angle=.6;tilt=.42;zoom=1;baseline=''
-let c=$('#plot');c.onpointerdown=e=>{c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(three&&c.hasPointerCapture(e.pointerId)){angle+=e.movementX*.012;tilt+=e.movementY*.012;draw()}};draw()}
+function advance(){
+ if(document.hidden)return
+ if(tick>=12)direction=-1
+ if(tick<=0)direction=1
+ tick+=direction
+ if(autoInput.type==='range'){
+   let lo=+autoInput.min,hi=+autoInput.max,v=+autoInput.value
+   if(v>=hi)walk=-1
+   if(v<=lo)walk=1
+   const stride=Math.max(1,Math.round((hi-lo)/(16*Number(autoInput.step))))
+   if((hi-lo)/Number(autoInput.step)>=10||tick%3===0){
+     if(walk>0)autoInput.stepUp(stride);else autoInput.stepDown(stride)
+     autoInput.previousElementSibling.value=autoInput.value
+   }
+ }else if(tick===0||tick===12){
+   if(autoInput.selectedIndex===autoInput.length-1)walk=-1
+   if(autoInput.selectedIndex===0)walk=1
+   autoInput.selectedIndex+=walk
+ }
+ draw()
+}
+function play(){if(timer)return stop();$('#play').textContent='Pause';timer=setInterval(advance,520)}
+function initLab(i){
+ labId=i;tick=3;direction=walk=1;three=i===16;angle=.6;tilt=.42;zoom=1;baseline=''
+ const inputs=[...document.querySelectorAll('.param')]
+ autoInput=inputs[({8:2,9:1,10:0,11:0,12:0,13:0,14:0,15:0,16:0,17:2,18:0})[i]]
+ for(const input of inputs){
+   input.addEventListener('pointerdown',stop)
+   input.addEventListener('input',stop,true)
+   input.addEventListener('change',stop,true)
+ }
+ let c=$('#plot');c.onpointerdown=e=>{c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(three&&c.hasPointerCapture(e.pointerId)){angle+=e.movementX*.012;tilt+=e.movementY*.012;draw()}}
+ draw();play()
+}
 function tree(rows,depth,forest=false,entropy=false){
 const p=avg(rows.map(r=>r[2])),imp=p=>entropy?-(p*Math.log2(p||1)+(1-p)*Math.log2(1-p)):2*p*(1-p)
 if(!depth||p===0||p===1)return ()=>p>=.5?1:0
@@ -85,4 +111,4 @@ if(i===11&&!three){g.fillStyle='#ffffffef';g.fillRect(404,8,190,83);txt('Sigmoid
 if(i!==18)txt(i===16?'Embedding axes · height = roll depth':i===15?'Sepal length × petal length':i===10?'x × response':i===17?'Feature 1 × feature 2'+(three?' · height = auxiliary feature (excluded from fit)':''):'Feature 1 × feature 2'+(three?' · height = class score × 2':''),16,376)
 $('#stat').textContent=msg;$('#why').textContent=why+(i<15?' Synthetic data, fixed seed.':'');$('#step').textContent='Step '+tick+' / 12';$('#view').textContent=three?'2D view':'3D view';$('#tools').hidden=!three
 }
-function lab(i){return `<div class=split><section class=panel><div class=row><button id=view onclick="three=!three;draw()" ${[15,18].includes(i)?'hidden style="display:none"':''}>3D view</button><div id=tools>Drag to rotate <button onclick="zoom=Math.max(.5,zoom-.15);draw()">−</button> <button onclick="zoom=Math.min(2,zoom+.15);draw()">+</button></div></div><canvas id=plot aria-label="Interactive algorithm plot"></canvas><div class=row><button class=primary id=play onclick="play()">Play</button><button onclick="stop();tick=Math.min(12,tick+1);draw()">Step</button><button onclick="stop();tick=0;draw()">Reset</button><span id=step></span></div></section><section class=panel><small>What-if playground</small><h3>Experiment settings</h3>${specs[i-8].map(slider).join('')}<div class=notice id=stat></div><button onclick="$('#saved').textContent='Baseline · '+$('#stat').textContent+' · '+Array.from(document.querySelectorAll('.param'),e=>e.value).join(' / ')">Save baseline</button><p id=saved></p><p id=why></p></section></div>`}
+function lab(i){return `<div class=split><section class=panel><div class=row><button id=view onclick="three=!three;draw()" ${[15,18].includes(i)?'hidden style="display:none"':''}>3D view</button><div id=tools>Drag to rotate <button onclick="zoom=Math.max(.5,zoom-.15);draw()">−</button> <button onclick="zoom=Math.min(2,zoom+.15);draw()">+</button></div></div><canvas id=plot aria-label="Interactive algorithm plot"></canvas><div class=row><button class=primary id=play onclick="play()">Play</button><button onclick="stop();tick=(tick+1)%13;draw()">Step</button><button onclick="stop();direction=1;tick=0;draw()">Reset</button><span id=step></span></div></section><section class=panel><small>What-if playground</small><h3>Experiment settings</h3>${specs[i-8].map(slider).join('')}<div class=notice id=stat></div><button onclick="$('#saved').textContent='Baseline · '+$('#stat').textContent+' · '+Array.from(document.querySelectorAll('.param'),e=>e.value).join(' / ')">Save baseline</button><p id=saved></p><p id=why></p></section></div>`}

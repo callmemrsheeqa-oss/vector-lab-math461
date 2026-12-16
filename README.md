@@ -44,3 +44,9 @@ This regenerates data.js. A stratified split reserves 25% for testing (seed 42).
 ## GitHub Pages
 
 Use Settings → Pages → Deploy from a branch → main → / (root). All assets use relative paths.
+
+## Motion and interaction
+
+Drag the home surface or focus it and use arrow keys. Zoom, pause or reset the view with its controls. The decorative particle network adapts the author's supplier comparison background. Reduced-motion preferences disable ambient movement.
+
+Each interactive algorithm opens in an automatic forward/reverse demonstration. The loop revisits earlier steps and varies one input. Pause freezes the current state. Changing a setting also pauses playback for manual experiments. Reset returns to step zero with current settings. Play resumes the demonstration. Reverse playback visualizes earlier states, not reverse training.

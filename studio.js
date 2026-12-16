@@ -35,6 +35,7 @@ function mountStudio(page,i){
  if(i>0)main.querySelector('a[href="#data"]').insertAdjacentHTML('beforebegin','<a class=btn href="#t'+(i-1)+'">Previous topic</a>')
  if(i>=8)insights(i)
  if(i===18)mountFaces()
+ if(i===15||i===17)imageExperiment(i===15)
  }
  if(page==='compare')main.querySelector('h1').insertAdjacentHTML('afterend','<a class="btn primary" style="margin-bottom:16px" href="#race">Run a new comparison</a>')
 }
@@ -295,4 +296,206 @@ function mountFaces(){
  const cleanup=()=>{clear();window.removeEventListener('pagehide',cleanup);window.removeEventListener('hashchange',cleanup)}
  window.addEventListener('pagehide',cleanup);window.addEventListener('hashchange',cleanup)
  clear()
+}
+
+// Pixel experiments run independently of the animated lesson.
+function pixelWorker(){
+ let w,h,pixels,n,m,mean,X,V,order,projection,variance
+ const vec=n=>new Float64Array(n)
+ const index=(i,j)=>4*(w<=h?i*w+j:j*w+i)
+ function fit(){
+  n=Math.min(w,h);m=Math.max(w,h)
+  X=vec(m*n);mean=vec(n);V=vec(n*n)
+  const A=vec(n*n)
+  for(let j=0;j<n;j++){
+   V[j*n+j]=1
+   for(let i=0;i<m;i++){
+    const p=index(i,j)
+    mean[j]+=(X[i*n+j]=.299*pixels[p]+.587*pixels[p+1]+.114*pixels[p+2])/m
+   }
+   for(let i=0;i<m;i++)X[i*n+j]-=mean[j]
+  }
+  for(let i=0;i<m;i++)for(let j=0;j<n;j++)for(let k=0;k<=j;k++)A[j*n+k]+=X[i*n+j]*X[i*n+k]
+  for(let j=0;j<n;j++)for(let k=0;k<j;k++)A[k*n+j]=A[j*n+k]
+  // Cyclic Jacobi eigendecomposition of XᵀX.
+  for(let sweep=0;sweep<35;sweep++){
+   let changed=false
+   for(let p=0;p<n;p++)for(let q=p+1;q<n;q++){
+    const a=A[p*n+p],b=A[q*n+q],d=A[p*n+q]
+    if(Math.abs(d)<1e-7)continue
+    changed=true
+    const t=.5*Math.atan2(2*d,b-a),c=Math.cos(t),s=Math.sin(t)
+    for(let r=0;r<n;r++){
+     const u=r*n+p,v=r*n+q,x=V[u],y=V[v]
+     V[u]=c*x-s*y;V[v]=s*x+c*y
+     if(r===p||r===q)continue
+     const l=A[u],z=A[v]
+     A[p*n+r]=A[u]=c*l-s*z;A[q*n+r]=A[v]=s*l+c*z
+    }
+    A[p*n+p]=c*c*a+s*s*b-2*c*s*d;A[q*n+q]=s*s*a+c*c*b+2*c*s*d
+    A[p*n+q]=A[q*n+p]=0
+   }
+   if(!changed)break
+  }
+  order=Array.from({length:n},(_,i)=>i).sort((a,b)=>A[b*n+b]-A[a*n+a])
+  let total=0
+  variance=order.map(j=>total+=Math.max(0,A[j*n+j])).map(x=>total?100*x/total:100)
+  projection=vec(m*n)
+  for(let i=0;i<m;i++)for(let k=0;k<n;k++)for(let j=0;j<n;j++)projection[i*n+k]+=X[i*n+j]*V[j*n+order[k]]
+ }
+ function reconstruct(k){
+  const data=new Uint8ClampedArray(pixels.length)
+  let error=0
+  for(let i=0;i<m;i++)for(let j=0;j<n;j++){
+   let x=mean[j]
+   for(let r=0;r<k;r++)x+=projection[i*n+r]*V[j*n+order[r]]
+   const p=index(i,j)
+   data[p]=data[p+1]=data[p+2]=x;data[p+3]=255
+   error+=(X[i*n+j]+mean[j]-x)**2
+  }
+  postMessage({data,variance,error:Math.sqrt(error/(n*m)),ratio:n*m/(n+k*(n+m)),k})
+ }
+ function cluster(k){
+  const size=w*h,count=Math.min(4096,size),sample=Array.from({length:count},(_,i)=>4*Math.floor((i+.5)*size/count))
+  const centers=[]
+  let distance
+  function closest(p){
+   distance=Infinity;let best=0
+   for(let j=0;j<centers.length;j++){
+    const c=centers[j],d=(pixels[p]-c[0])**2+(pixels[p+1]-c[1])**2+(pixels[p+2]-c[2])**2
+    if(d<distance){distance=d;best=j}
+   }
+   return best
+  }
+  for(let j=0;j<k;j++){
+   let max=-1,pos=0
+   for(const p of sample){closest(p);if(distance>max){max=distance;pos=p}}
+   if(max===0)break
+   centers.push(Array.from(pixels.slice(pos,pos+3)))
+  }
+  const history=[]
+  for(let r=0;r<25;r++){
+   const sums=centers.map(()=>[0,0,0,0]);let loss=0
+   for(const p of sample){
+    const a=sums[closest(p)];loss+=distance
+    for(let j=0;j<3;j++)a[j]+=pixels[p+j]
+    a[3]++
+   }
+   history.push(loss/count)
+   let change=0
+   centers.forEach((c,i)=>{const a=sums[i];if(a[3])for(let j=0;j<3;j++){
+    const x=a[j]/a[3];change+=Math.abs(x-c[j]);c[j]=x
+   }})
+   if(change<.1)break
+  }
+  const data=new Uint8ClampedArray(pixels.length),counts=centers.map(()=>0)
+  for(let p=0;p<pixels.length;p+=4){
+   const i=closest(p);counts[i]++;data.set(centers[i],p);data[p+3]=255
+  }
+  const palette=centers.map((c,i)=>[c.map(Math.round),counts[i]]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1])
+  postMessage({data,palette,history,k})
+ }
+ self.onmessage=({data:d})=>{
+  if(d.pixels){w=d.w;h=d.h;pixels=d.pixels;if(d.pca)fit()}
+  if(d.pca)reconstruct(d.k);else cluster(d.k)
+ }
+}
+function imageExperiment(pca){
+ const sim=$('.split'),box=document.createElement('section')
+ sim.before(box);box.id='pixelLab';box.className='panel'
+ box.innerHTML=`<style>
+ #pixelLab .images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+ #pixelLab canvas{display:block;background:var(--tint);width:100%;height:clamp(125px,30vw,320px);object-fit:contain;border-radius:12px;margin-top:6px}
+ #pixelLab .actions{display:flex;flex-wrap:wrap;gap:8px}
+ #pixelLab button{padding:10px 13px}#pixelLab button:disabled{opacity:.55;cursor:default}
+ #pixelLab input[type=range]{width:100%;display:block;margin-top:10px;accent-color:var(--accent)}
+ #pixelLab .chart{height:78px;object-fit:fill}
+ #pixelLab .stats{font-weight:600;color:var(--accent);margin:12px 0}
+ #pixelLab .palette{display:flex;overflow:auto;gap:8px}
+ #pixelLab .palette span{min-width:75px;text-align:center;font-size:12px}
+ #pixelLab [hidden]{display:none!important}
+ #pixelLab p{color:var(--sub);font-size:14px}
+ </style><small>Image laboratory</small><h2>${pca?'PCA image compression':'K-Means color segmentation'}</h2>
+ <div class=actions><button class=primary>Upload image</button><button>Try sample</button><button>New / Clear</button><button disabled>Download PNG</button></div>
+ <input type=file hidden accept="image/jpeg,image/png,image/webp">
+ <div class=images><div><b>Original</b><canvas></canvas></div><div><b>${pca?'Reconstruction':'Segmented'}</b><canvas></canvas></div></div>
+ <label>${pca?'Principal components':'Colors (K)'} · <output></output><input type=range min=${pca?1:2} max=${pca?160:50}></label>
+ <div class=stats role=status></div><div class=palette></div>
+ <div class=trend hidden><small>${pca?'Cumulative variance · 1 to all components':'Mean squared RGB distance · successive iterations'}</small><canvas class=chart width=700 height=90></canvas></div>
+ <p>${pca?'PCA works on grayscale intensities. The ratio compares original grayscale values with the mean, scores and loadings at equal precision. PNG file size varies. RMSE is measured before rounding.':'Centers are fitted on up to 4,096 sampled pixels, then every pixel is assigned to its nearest color. Fewer colors can appear when the image has limited variation.'} Processing stays on this device. Images are resized to at most ${pca?160:640} px on the longest side.</p>`
+ box.insertAdjacentHTML('afterend','<h2>Educational mode · '+(pca?'Iris projection':'Cluster movement')+'</h2>')
+ const find=s=>box.querySelector(s),[upload,sample,clear,save]=box.querySelectorAll('button'),[src,dst,chart]=box.querySelectorAll('canvas')
+ const file=find('[type=file]'),range=find('[type=range]'),stats=find('.stats'),pal=find('.palette'),trend=find('.trend')
+ const g=src.getContext('2d',{willReadFrequently:true})
+ let worker,id=0,delay
+ function dispose(){worker?.terminate();worker=null;clearTimeout(delay);id++}
+ function reset(){
+  dispose();file.value='';save.disabled=range.disabled=true
+  src.width=dst.width=300;src.height=dst.height=150
+  pal.replaceChildren();trend.hidden=true;find('output').value='—'
+  stats.textContent='Upload a photo or try the sample to begin.'
+ }
+ function plot(values,limit,mark){
+  const c=chart.getContext('2d');c.clearRect(0,0,700,90)
+  c.beginPath();values.forEach((v,i)=>c.lineTo(5+690*i/Math.max(1,values.length-1),84-78*v/limit))
+  c.strokeStyle='#376bf0';c.lineWidth=3;c.stroke()
+  c.beginPath();c.arc(5+690*mark/Math.max(1,values.length-1),84-78*values[mark]/limit,5,0,7);c.fillStyle='#ff763d';c.fill();trend.hidden=false
+ }
+ function start(w,h){
+  stop();dst.width=w;dst.height=h
+  range.max=pca?Math.min(w,h):50;range.value=pca?12:6;range.disabled=false
+  const url=URL.createObjectURL(new Blob(['('+pixelWorker.toString()+')()'],{type:'text/javascript'}))
+  worker=new Worker(url);URL.revokeObjectURL(url)
+  worker.onerror=()=>{stats.textContent='Processing failed. Try another photo.'}
+  worker.onmessage=({data:d})=>{
+   if(d.k!==+range.value)return
+   dst.getContext('2d').putImageData(new ImageData(d.data,w,h),0,0);save.disabled=false
+   const size=w+' × '+h+' px · '
+   if(pca){
+    stats.textContent=size+d.variance[d.k-1].toFixed(2)+'% variance retained · RMSE '+d.error.toFixed(2)+' · Storage ratio '+d.ratio.toFixed(2)+'×'
+    plot(d.variance,100,d.k-1)
+   }else{
+    stats.textContent=size+d.palette.length+' colors · '+d.history.length+' iterations · Dominant palette'
+    pal.innerHTML=d.palette.map(([c,count])=>'<span style="border-top:28px solid rgb('+c.join(',')+')">#'+c.map(x=>x.toString(16).padStart(2,'0')).join('')+'<br>'+(100*count/(w*h)).toFixed(1)+'%</span>').join('')
+    plot(d.history,Math.max(1,d.history[0]),d.history.length-1)
+   }
+  }
+  function run(initial){
+   find('output').value=range.value;save.disabled=true;stats.textContent='Processing…'
+   clearTimeout(delay)
+   const msg={k:+range.value,pca}
+   if(initial){msg.pixels=g.getImageData(0,0,w,h).data;worker.postMessage({...msg,w,h})}
+   else delay=setTimeout(()=>worker.postMessage(msg),85)
+  }
+  range.oninput=()=>run(false);run(true)
+ }
+ upload.onclick=()=>file.click();clear.onclick=reset
+ file.onchange=async()=>{
+  const f=file.files[0];if(!f)return
+  reset();const current=id;stats.textContent='Reading image…'
+  let img
+  try{
+   img=await createImageBitmap(f);if(current!==id)return
+   const scale=Math.min(1,(pca?160:640)/Math.max(img.width,img.height))
+   const w=src.width=Math.max(1,Math.round(img.width*scale)),h=src.height=Math.max(1,Math.round(img.height*scale))
+   g.fillStyle='white';g.fillRect(0,0,w,h);g.drawImage(img,0,0,w,h);start(w,h)
+  }catch{if(current===id)stats.textContent='Choose a valid JPG, PNG or WebP image.'}finally{img?.close()}
+ }
+ sample.onclick=()=>{
+  reset();const w=src.width=pca?160:480,h=src.height=w*.75
+  g.save();g.scale(w/160,w/160)
+  const sky=g.createLinearGradient(0,0,0,120)
+  ;['#255eb2','#ffb187','#ffdf97','#177da3'].forEach((color,i)=>sky.addColorStop(i/3,color))
+  g.fillStyle=sky;g.fillRect(0,0,160,120);g.fillStyle='#fff4b0';g.beginPath();g.arc(106,45,18,0,7);g.fill()
+  for(let i=0;i<3;i++){
+   g.fillStyle=['#a07191','#514c81','#153d5d'][i];g.beginPath();g.moveTo(0,84)
+   for(let x=0;x<=160;x++)g.lineTo(x,56+10*i+10*Math.sin(x/20+i*2)+3*Math.cos(x/7+i))
+   g.lineTo(160,84);g.fill()
+  }
+  for(let j=0;j<75;j++){g.fillStyle=j%2?'#fff8d9aa':'#f99b5f99';g.fillRect(90+Math.sin(j*73)*18,85+j%35,5+j%17,1)}
+  g.restore();start(w,h)
+ }
+ save.onclick=()=>{const a=document.createElement('a');a.href=dst.toDataURL();a.download=(pca?'pca-':'colors-')+range.value+'.png';a.click()}
+ window.addEventListener('hashchange',dispose,{once:true})
+ reset()
 }

@@ -34,6 +34,7 @@ function mountStudio(page,i){
  pref.last=i;persist();main.querySelector('small').outerHTML='<div id=crumb></div>';lessonBar(i)
  if(i>0)main.querySelector('a[href="#data"]').insertAdjacentHTML('beforebegin','<a class=btn href="#t'+(i-1)+'">Previous topic</a>')
  if(i>=8)insights(i)
+ if(i===18)mountFaces()
  }
  if(page==='compare')main.querySelector('h1').insertAdjacentHTML('afterend','<a class="btn primary" style="margin-bottom:16px" href="#race">Run a new comparison</a>')
 }
@@ -41,7 +42,7 @@ function timeline(){
  return `<div class=mode><select aria-label="Experiment mode" id=mode onchange="pref.mode=value;persist();if(value==='what')tick=12;draw()"><option value=demo>Auto demo</option><option value=fixed>Algorithm steps</option><option value=what>What-if sweep</option></select><select id=rate aria-label="Playback speed" onchange="pref.speed=+value;persist();if(timer){stop();play()}">${[.25,.5,1,1.5,2,3].map(x=>'<option value="'+x+'">'+x+'×</option>').join('')}</select><button aria-label="Expand experiment" onclick="focusPlot()">${icon('expand')}</button><button onclick="plotFile()">PNG</button></div>`
 }
 function plotFile(){let a=document.createElement('a');a.download='vector-topic-'+(labId+1)+'.png';a.href=$('#plot').toDataURL();a.click()}
-function focusPlot(){const el=$('.split');if(document.fullscreenElement)document.exitFullscreen();else if(el.requestFullscreen)el.requestFullscreen().catch(()=>el.classList.toggle('big'));else el.classList.toggle('big')}
+function focusPlot(){const el=$('#plot').closest('.split');if(document.fullscreenElement)document.exitFullscreen();else if(el.requestFullscreen)el.requestFullscreen().catch(()=>el.classList.toggle('big'));else el.classList.toggle('big')}
 function seek(n){stop();tick=Math.max(0,Math.min(12,+n));draw()}
 function insights(i){
  const steps=[
@@ -137,4 +138,161 @@ function lossSurface(penTools,points,path,angle,tilt,scale){
  path.forEach((p,j)=>{if(j)line(...pos(path[j-1]),...pos(p),orange,3);pt(...pos(p),3,orange)})
  pt(...pos(path.at(-1)),9,'white');pt(...pos(path.at(-1)),7,'#f45a15')
  txt('Loss surface · height = ln(1 + MSE)',16,24);txt('Slope w × intercept b   /   Orange: gradient steps',16,373)
+}
+
+// Load the detector only when a photo or camera is requested.
+let faceReady
+function loadFaces(){
+ if(!faceReady&&!document.createElement('canvas').getContext('webgl2'))return Promise.reject(new Error('WebGL'))
+ const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14'
+ if(!faceReady)faceReady=import(base+'/vision_bundle.mjs').then(async ({FilesetResolver,FaceDetector})=>
+   FaceDetector.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{
+    baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite'},
+    runningMode:'IMAGE',minDetectionConfidence:0.3
+   })).catch(error=>{faceReady=null;throw error})
+ return faceReady
+}
+function mountFaces(){
+ const sim=$('.split'),host=document.createElement('section')
+ host.id='faces'
+ sim.before(host)
+ host.innerHTML=`<style>
+ #faces [hidden]{display:none!important}
+ #faces .actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+ #faces button{padding:10px 13px}
+ #faces .preview{display:grid;place-items:center;min-height:225px;background:var(--tint);border-radius:14px;overflow:hidden;text-align:center}
+ #faces canvas{display:block;max-height:55vh;width:auto;height:auto;max-width:100%;object-fit:contain}
+ #faces .empty{padding:25px;color:var(--sub)}
+ #faces .empty svg{display:block;margin:0 auto 14px;color:var(--accent)}
+ #faces .total{font-size:40px;line-height:1.2;color:var(--accent);display:block}
+ #faces input[type=range]{display:block;width:100%;margin-top:12px;accent-color:var(--accent)}
+ #faces output{float:right;color:var(--accent)}
+ #faces .scores{max-height:175px;overflow:auto;font-size:14px}
+ #faces .scores div{padding:6px 0;border-bottom:1px solid var(--edge)}
+ #faces p{font-size:14px;color:var(--sub);margin-bottom:0}
+ @media(max-width:570px){#faces .actions{display:grid;grid-template-columns:1fr 1fr}#faces button{padding:10px 4px}}
+ </style><div class=split><div class=panel>
+ <div class=actions><button class=primary id=photoBtn>Upload image</button><button id=camBtn>Live camera</button><button id=clearFaces>New / Clear</button><button id=eduBtn>Educational mode ↓</button></div>
+ <input hidden type=file accept="image/jpeg,image/png,image/webp" id=faceFile>
+ <div class=preview><div class=empty><svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 17V6H16M40 6H51V17M5 39V50H16M40 50H51V39M21 21v4m14-4v4M19 33q9 10 18 0"/></svg><b>Try a portrait or group photo</b><br>Use good light and keep faces close to the camera.</div><canvas hidden aria-label="Detected faces with confidence scores"></canvas></div>
+ <p role=status></p></div>
+ <div class=panel><small>Faces detected</small><strong class=total>—</strong>
+ <label>Confidence threshold <output>55%</output><input type=range min=30 max=100 value=55></label>
+ <div class=scores></div><p>Raise the threshold to hide weaker matches. Small or partially hidden faces may be missed.</p>
+ <p>MediaPipe BlazeFace runs on this device. Images stay in your browser. The model downloads on first use.</p></div></div>
+ <h2>Educational mode · Sliding window</h2>`
+ const find=s=>host.querySelector(s),out=find('canvas'),ctx=out.getContext('2d'),raw=document.createElement('canvas'),g=raw.getContext('2d')
+ const file=find('#faceFile'),slider=find('[type=range]'),status=find('[role=status]'),cam=find('#camBtn'),video=document.createElement('video')
+ video.muted=true;video.playsInline=true
+ let version=0,stream,frame,results=null,last=0
+ const ready='Choose a JPG, PNG or WebP image, or allow camera access for live detection.'
+ function clear(message=ready){
+  version++;cancelAnimationFrame(frame)
+  if(stream)stream.getTracks().forEach(t=>t.stop())
+  stream=null;video.srcObject=null;results=null;file.value=''
+  cam.textContent='Live camera'
+  out.width=raw.width=1;out.hidden=true;find('.empty').hidden=false
+  find('.total').textContent='—';find('.scores').replaceChildren();status.textContent=message
+ }
+ function paint(){
+  if(!results)return
+  const hits=results.filter(d=>d.categories[0].score>=slider.value/100)
+  find('.empty').hidden=true;out.hidden=false
+  ctx.drawImage(raw,0,0)
+  const unit=Math.max(1,raw.width/590,raw.height/420)
+  ctx.lineWidth=2.5*unit;ctx.font='bold '+13*unit+'px Arial'
+  find('.total').textContent=hits.length
+  const rows=hits.map(({boundingBox:b,categories},i)=>{
+   const score=(100*categories[0].score).toFixed(1)+'%',label='#'+(i+1)+'  '+score
+   const w=ctx.measureText(label).width+12*unit,h=22*unit
+   const x=Math.max(0,Math.min(b.originX,out.width-w)),y=Math.max(0,b.originY-h)
+   ctx.strokeStyle='#29f4aa';ctx.strokeRect(b.originX,b.originY,b.width,b.height)
+   ctx.fillStyle='#083c37';ctx.fillRect(x,y,w,h);ctx.fillStyle='white';ctx.fillText(label,x+6*unit,y+15*unit)
+   return '<div>Face '+(i+1)+'<b style="float:right">'+score+'</b></div>'
+  }).join('')||'No matches at this threshold. Try a closer view or lower the threshold.'
+  if(rows!==find('.scores').innerHTML)find('.scores').innerHTML=rows
+ }
+ function scan(source,model,w,h){
+  const scale=Math.min(1,1600/Math.max(w,h)),width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale))
+  if(raw.width!==width||raw.height!==height||out.hidden){
+   out.width=raw.width=width;out.height=raw.height=height
+  }
+  g.drawImage(source,0,0,width,height)
+  results=model.detect(raw).detections
+  // Scan overlapping crops for smaller faces in group photos.
+  if(source!==video){
+   const tile=document.createElement('canvas'),c=tile.getContext('2d')
+   const side=tile.width=tile.height=Math.round(Math.min(width,height)*0.84)
+   if(side>48){
+    const nx=Math.min(6,Math.ceil((width-side)/(side*.65)))
+    const ny=Math.min(6,Math.ceil((height-side)/(side*.65)))
+    for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
+     const x=Math.round((width-side)*i/nx),y=Math.round((height-side)*j/ny)
+     c.drawImage(raw,x,y,side,side,0,0,side,side)
+     for(const d of model.detect(tile).detections){
+      d.boundingBox.originX+=x;d.boundingBox.originY+=y;results.push(d)
+     }
+    }
+    const kept=[]
+    for(const d of results.sort((a,b)=>b.categories[0].score-a.categories[0].score)){
+     const a=d.boundingBox
+     if(!kept.some(({boundingBox:b})=>{
+      const w=Math.max(0,Math.min(a.originX+a.width,b.originX+b.width)-Math.max(a.originX,b.originX))
+      const h=Math.max(0,Math.min(a.originY+a.height,b.originY+b.height)-Math.max(a.originY,b.originY))
+      return w*h/(a.width*a.height+b.width*b.height-w*h)>.3
+     }))kept.push(d)
+    }
+    results=kept
+   }
+  }
+  paint()
+ }
+ slider.oninput=()=>{find('output').value=slider.value+'%';paint()}
+ find('#clearFaces').onclick=()=>{clear();slider.value=55;slider.oninput()}
+ find('#eduBtn').onclick=()=>{clear();find('h2').scrollIntoView({block:'center'});if(!timer&&pref.auto)play()}
+ find('#photoBtn').onclick=()=>file.click()
+ file.onchange=async()=>{
+  const photo=file.files[0];if(!photo)return
+  stop();clear('Loading face detector…')
+  const id=version
+  let bitmap,error='Detector unavailable. Check your connection and try again.'
+  try{
+   const model=await loadFaces();if(id!==version)return
+   error='Cannot read this image. Try a JPG, PNG or WebP photo.'
+   bitmap=await createImageBitmap(photo);if(id!==version)return
+   error='Detection failed. Try a smaller image or check browser graphics support.'
+   scan(bitmap,model,bitmap.width,bitmap.height)
+   status.textContent='Photo analyzed · Change the threshold to compare results.'
+  }catch(e){if(id===version)clear(e.message==='WebGL'?'Enable hardware acceleration or use a WebGL 2 browser. Educational mode is still available.':error)}finally{bitmap?.close()}
+ }
+ cam.onclick=async()=>{
+  if(stream)return clear()
+  if(!navigator.mediaDevices?.getUserMedia)return clear('Camera unavailable. Use HTTPS or upload a photo.')
+  stop();clear('Loading face detector…')
+  const id=version
+  let error='Detector unavailable. Check your connection and try again.'
+  try{
+   const model=await loadFaces();if(id!==version)return
+   error='Camera unavailable. Allow camera access, close other camera apps or upload a photo.'
+   status.textContent='Waiting for camera permission…'
+   const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960}},audio:false})
+   if(id!==version){media.getTracks().forEach(t=>t.stop());return}
+   stream=media;video.srcObject=media;cam.textContent='Stop camera'
+   media.getVideoTracks()[0].onended=()=>{if(id===version)clear('Camera disconnected. Try again.')}
+   await video.play();if(id!==version)return
+   status.textContent='Live · Select Stop camera or New / Clear to end the session.'
+   function loop(time){
+    if(id!==version)return
+    if(video.readyState>=2&&time-last>=80){
+     try{scan(video,model,video.videoWidth,video.videoHeight);last=time}
+     catch{clear('Unable to process this frame. Restart the camera or upload a photo.');return}
+    }
+    frame=requestAnimationFrame(loop)
+   }
+   frame=requestAnimationFrame(loop)
+  }catch(e){if(id===version)clear(e.message==='WebGL'?'Enable hardware acceleration or use a WebGL 2 browser. Educational mode is still available.':error)}
+ }
+ const cleanup=()=>{clear();window.removeEventListener('pagehide',cleanup);window.removeEventListener('hashchange',cleanup)}
+ window.addEventListener('pagehide',cleanup);window.addEventListener('hashchange',cleanup)
+ clear()
 }

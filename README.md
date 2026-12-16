@@ -56,3 +56,13 @@ Each interactive algorithm opens in an automatic forward/reverse demonstration. 
 The menu tracks completion, bookmarks and quiz answers in local storage. Switch between Auto demo, Algorithm steps (fixed data), and What-if sweep (fixed step). Change playback speed, scrub the timeline or export the plot. In Linear regression, the 3D mesh charts log(1 + mean squared error) over slope and intercept. Each worked walkthrough is an independent example.
 
 Race runs three fresh classifiers on class-stratified splits seeded at 461. Rounding each class separately can produce a slightly different holdout size from the Python results. Distances use training-only z-scores. The centroid baseline assigns the nearest class mean. Simple CSV inputs stay in the browser. Supply a header, numeric predictors and one label column (2–20 classes, at least four observations per class). No quoted commas. The site stores preferences, not uploaded rows.
+
+## Handwriting Studio
+
+Open Project. Draw digits, upload a JPEG, PNG or WebP, or use Camera on HTTPS. Camera permission is requested only on demand. Capture, cancel or navigate away to release the stream. This page uses the browser canvas for local processing and does not transmit or persist the image.
+
+Use a single horizontal row of up to twelve separated digits. Grayscale conversion, Otsu thresholding, connected-component filtering, grouping by horizontal overlap and ink centering prepare the input. Invert or adjust the threshold to inspect a difficult picture. Touching digits, backgrounds, weak contrast and separate strokes can cause incorrect splits or wrong results. These models cannot reject arbitrary non-digit objects reliably.
+
+- Advanced: pretrained [ONNX Model Zoo MNIST-8](https://github.com/onnx/models/tree/main/validated/vision/classification/mnist) via the byte-identical [Microsoft test fixture](https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/test/testdata/mnist.onnx). See MNIST-LICENSE.txt. Weights in weights.js, inference in digits.js. No retraining or external runtime. Softmax scores are not calibrated confidence.
+- Educational: standardized 8×8 Euclidean KNN using the existing training split. The Test digit option uses the original feature vector for KNN. The CNN receives a processed version. A disagreement is a prompt for manual review. Matching predictions also can be incorrect.
+- Checks: the generated 786 canvas was recognized by the CNN. A PNG combining scikit-learn Digits images 2, 0, 5 produced CNN 203 and KNN 205. This illustrates distribution shift and is not a benchmark for phone photos.

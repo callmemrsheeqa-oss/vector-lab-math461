@@ -22,30 +22,31 @@ const specs=[
 ['Window:12:32:22:2','Detection threshold:0.1:1:0.55:0.05']]
 const slider=(s,i)=>{let [l,a,b,c,d]=s.split(':');return '<label>'+l+' '+(b?'<output>'+c+'</output><input class=param type=range min="'+a+'" max="'+b+'" step="'+(d||1)+'" value="'+c+'" oninput="previousElementSibling.value=value;draw()">':'<select class=param onchange="draw()">'+a.split(',').map(o=>'<option>'+o+'</option>').join('')+'</select>')+'</label>'}
 let tick=12,angle=.6,tilt=.42,zoom=1,three=false,timer,baseline='',labId
-let direction=1,autoInput,walk=1
+let sweep=0,direction=1,autoInput,walk=1
 function stop(){clearInterval(timer);timer=null;if($('#play'))$('#play').textContent='Play'}
 function advance(){
  if(document.hidden)return
  if(tick>=12)direction=-1
  if(tick<=0)direction=1
- tick+=direction
+ if(pref.mode!=="what")tick+=direction
+ if(pref.mode==="fixed"){draw();return}
  if(autoInput.type==='range'){
    let lo=+autoInput.min,hi=+autoInput.max,v=+autoInput.value
    if(v>=hi)walk=-1
    if(v<=lo)walk=1
    const stride=Math.max(1,Math.round((hi-lo)/(16*Number(autoInput.step))))
-   if((hi-lo)/Number(autoInput.step)>=10||tick%3===0){
+   if((hi-lo)/Number(autoInput.step)>=10||(pref.mode==="what"?++sweep%4===0:tick%3===0)){
      if(walk>0)autoInput.stepUp(stride);else autoInput.stepDown(stride)
      autoInput.previousElementSibling.value=autoInput.value
    }
- }else if(tick===0||tick===12){
+ }else if(pref.mode==='what'?++sweep%5===0:tick===0||tick===12){
    if(autoInput.selectedIndex===autoInput.length-1)walk=-1
    if(autoInput.selectedIndex===0)walk=1
    autoInput.selectedIndex+=walk
  }
  draw()
 }
-function play(){if(timer)return stop();$('#play').textContent='Pause';timer=setInterval(advance,520)}
+function play(){if(timer)return stop();$('#play').textContent='Pause';timer=setInterval(advance,520/pref.speed)}
 function initLab(i){
  labId=i;tick=3;direction=walk=1;three=i===16;angle=.6;tilt=.42;zoom=1;baseline=''
  const inputs=[...document.querySelectorAll('.param')]
@@ -56,7 +57,9 @@ function initLab(i){
    input.addEventListener('change',stop,true)
  }
  let c=$('#plot');c.onpointerdown=e=>{c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(three&&c.hasPointerCapture(e.pointerId)){angle+=e.movementX*.012;tilt+=e.movementY*.012;draw()}}
- draw();play()
+ $('#mode').value=pref.mode;$('#rate').value=pref.speed;$('#auto').checked=pref.auto
+ if(pref.mode==='what')tick=12
+ draw();if(pref.auto)play()
 }
 function tree(rows,depth,forest=false,entropy=false){
 const p=avg(rows.map(r=>r[2])),imp=p=>entropy?-(p*Math.log2(p||1)+(1-p)*Math.log2(1-p)):2*p*(1-p)
@@ -70,16 +73,17 @@ if(!L)return ()=>+(p>=.5)
 let l=tree(L,depth-1,forest,entropy),r=tree(R,depth-1,forest,entropy);return x=>x[j]<t?l(x):r(x)}
 function draw(){
 let i=labId,[a,b,c,d]=Array.from(document.querySelectorAll('.param'),x=>isNaN(+x.value)?x.value:+x.value),{g,pt,line,txt}=pen($('#plot'),600,385),msg='',why='',co=Math.cos(angle),si=Math.sin(angle),z=three?zoom:1
-const xy=([x,y,h=0])=>three?[300+z*50*(co*x-si*y),188+z*50*((si*x+co*y)*Math.sin(tilt)-h*Math.cos(tilt))]:[300+75*x,186-51*y],seg=(u,v,col='#b8c9e8',l)=>line(...xy(u),...xy(v),col,l),ball=(u,col,r=4)=>{pt(...xy(u),r+1,'#fff');pt(...xy(u),r,col)}
+const xy=([x,y,h=0])=>three?[300+z*50*(co*x-si*y),188+z*50*((si*x+co*y)*Math.sin(tilt)-h*Math.cos(tilt))]:[300+75*x,186-(i===10?30:51)*y],seg=(u,v,col='#b8c9e8',l)=>line(...xy(u),...xy(v),col,l),ball=(u,col,r=4)=>{pt(...xy(u),r+1,'#fff');pt(...xy(u),r,col)}
 g.fillStyle='#f5f8ff';g.fillRect(0,0,600,385)
-for(let j=-3;j<=3;j++){seg([j,-3],[j,3],j?'#dbe5f4':'#94abca');seg([-3,j],[3,j],j?'#dbe5f4':'#94abca');if(!three&&j){txt(j,xy([j,0])[0]-6,204);txt(j,278,190-51*j)}}
+for(let j=-3;j<=3;j++){seg([j,-3],[j,3],j?'#dbe5f4':'#94abca');seg([-3,j],[3,j],j?'#dbe5f4':'#94abca');if(!three&&j){txt(j,xy([j,0])[0]-6,204);txt(j,278,190-(i===10?30:51)*j)}}
 seed=22;let rows=arr(86,j=>{let x=noise()*3,y=noise()*2.6;return [x,y,+(x+.55*y+noise()*1.5>0)]}),train=rows.slice(0,64),test=rows.slice(64),f,threshold=.5,q,links=[],prob,depth
 if(i===8){q=[c,d];let dist=(u,v)=>b==='Euclidean'?D(u,v):Math.abs(u[0]-v[0])+Math.abs(u[1]-v[1]);let k=Math.min(a,1+Math.floor(tick*(a-1)/12)),near=v=>train.slice().sort((x,y)=>dist(x,v)-dist(y,v)).slice(0,k);links=near(q);f=v=>avg(near(v).map(r=>r[2]));why='Voting with '+k+' neighbors. Larger neighborhoods smooth local decisions.'}
 if(i===9){q=[b,c];let stats=[0,1].map(k=>[0,1].map(j=>{let t=train.filter(r=>r[2]===k).map(r=>r[j]),m=avg(t);return [m,avg(t.map(x=>(x-m)**2))]}));f=v=>{let P=stats.map((s,k)=>(k?a:1-a)*s.reduce((p,[m,vv],j)=>p*Math.exp(-((v[j]-m)**2)/(2*vv))/Math.sqrt(vv),1));return P[1]/sum(P)};why='The prior shifts the posterior even for unchanged measurements. Steps reveal the probability map.'}
-if(i===10){let pts=arr(c,()=>{let x=rand()*6-3;return [x,.72*x+.4+noise()*a]}),w=0,h=0;for(let n=0;n<tick;n++){let err=pts.map(([x,y])=>w*x+h-y);w-=2*b*avg(err.map((r,k)=>r*pts[k][0]));h-=2*b*avg(err)}
+if(i===10){let pts=arr(c,()=>{let x=rand()*6-3;return [x,.72*x+.4+noise()*a]}),w=0,h=0,path=[[0,0]];for(let n=0;n<tick;n++){let err=pts.map(([x,y])=>w*x+h-y);w-=2*b*avg(err.map((r,k)=>r*pts[k][0]));h-=2*b*avg(err);path.push([w,h])}
 for(let [x,y] of pts){seg([x,y],[x,w*x+h],orange);ball([x,y],blue)}
 for(let t of three?arr(13,j=>j/2-3):[0])seg([-3,h-3*w,t],[3,h+3*w,t],blue,2)
-msg='ŷ = '+fmt(w)+'x + '+fmt(h)+' · Training MSE '+fmt(avg(pts.map(([x,y])=>(w*x+h-y)**2)));why='Orange residuals measure vertical error. More noise raises the error floor. The 3D plane repeats the fitted line along an unused feature.'}
+if(three)lossSurface({g,pt,line,txt},pts,path,angle,tilt,z)
+msg='ŷ = '+fmt(w)+'x + '+fmt(h)+' · Training MSE '+fmt(avg(pts.map(([x,y])=>(w*x+h-y)**2)));why='Orange residuals measure vertical error. More noise raises the error floor. The 3D view shows how gradient steps descend the MSE surface. Use Algorithm steps to hold the data fixed.'}
 if(i===11){let w=[0,0,0];for(let n=0;n<tick*8;n++){let grad=w.map((_,j)=>avg(train.map(([x,y,t])=>(sig(dot(w,[x,y,1]))-t)*[x,y,1][j])));w=w.map((v,j)=>v-.25*grad[j])}threshold=a;f=([x,y])=>sig(b*(w[0]*x+w[1]*y)+w[2]+c);why='Higher thresholds require stronger evidence for orange. Each step fits eight gradient updates.'}
 if(i===12){let K=(x,y)=>b==='Linear'?x[0]*y[0]+x[1]*y[1]:Math.exp(-c*D(x,y)),alpha=train.map(()=>0),score=x=>sum(train.map((r,j)=>alpha[j]*(2*r[2]-1)*K(x,r)))
 for(let n=0;n<tick;n++)train.forEach((r,j)=>alpha[j]=Math.min(a,Math.max(0,alpha[j]+(1-(2*r[2]-1)*score(r))/(K(r,r)||1))))
@@ -108,7 +112,7 @@ let boxes=[];for(let y=0;y<=Math.floor((40-a)*tick/12);y++)for(let x=0;x<=60-a;x
 boxes.sort((x,y)=>y[0]-x[0]);let [s,x,y]=boxes[0];g.strokeStyle=s>=b?'#1ee89c':orange;g.lineWidth=3;g.strokeRect(60+x*8,25+y*8,a*8,a*8);let overlap=Math.max(0,Math.min(x+a,41)-Math.max(x,19))*Math.max(0,Math.min(y+a,31)-Math.max(y,9))
 msg=boxes.length+' windows · Score '+fmt(s)+' · '+(s>=b?'Accepted · IoU '+fmt(overlap/(484+a*a-overlap)):'Rejected');why='Synthetic contrast scanner, not a trained face detector. Only the strongest candidate is shown. A higher threshold rejects weaker matches.'}
 if(i===11&&!three){g.fillStyle='#ffffffef';g.fillRect(404,8,190,83);txt('Sigmoid · p vs score',416,25);for(let n=-80;n<=80;n++)pt(498+n,79-47*sig(n/16),1.4,blue);line(413,79-47*a,580,79-47*a,orange,1.5)}
-if(i!==18)txt(i===16?'Embedding axes · height = roll depth':i===15?'Sepal length × petal length':i===10?'x × response':i===17?'Feature 1 × feature 2'+(three?' · height = auxiliary feature (excluded from fit)':''):'Feature 1 × feature 2'+(three?' · height = class score × 2':''),16,376)
-$('#stat').textContent=msg;$('#why').textContent=why+(i<15?' Synthetic data, fixed seed.':'');$('#step').textContent='Step '+tick+' / 12';$('#view').textContent=three?'2D view':'3D view';$('#tools').hidden=!three
+if(i!==18&&!(i===10&&three))txt(i===16?'Embedding axes · height = roll depth':i===15?'Sepal length × petal length':i===10?'x × response':i===17?'Feature 1 × feature 2'+(three?' · height = auxiliary feature (excluded from fit)':''):'Feature 1 × feature 2'+(three?' · height = class score × 2':''),16,376)
+$('#plot').style.touchAction=three?'none':'pan-y';$('#timebar').value=tick;$('#stat').textContent=msg;$('#why').textContent=why+(i<15?' Synthetic data, fixed seed.':'');$('#step').textContent='Step '+tick+' / 12';$('#view').textContent=three?'2D view':i===10?'3D loss':'3D view';$('#tools').hidden=!three
 }
-function lab(i){return `<div class=split><section class=panel><div class=row><button id=view onclick="three=!three;draw()" ${[15,18].includes(i)?'hidden style="display:none"':''}>3D view</button><div id=tools>Drag to rotate <button onclick="zoom=Math.max(.5,zoom-.15);draw()">−</button> <button onclick="zoom=Math.min(2,zoom+.15);draw()">+</button></div></div><canvas id=plot aria-label="Interactive algorithm plot"></canvas><div class=row><button class=primary id=play onclick="play()">Play</button><button onclick="stop();tick=(tick+1)%13;draw()">Step</button><button onclick="stop();direction=1;tick=0;draw()">Reset</button><span id=step></span></div></section><section class=panel><small>What-if playground</small><h3>Experiment settings</h3>${specs[i-8].map(slider).join('')}<div class=notice id=stat></div><button onclick="$('#saved').textContent='Baseline · '+$('#stat').textContent+' · '+Array.from(document.querySelectorAll('.param'),e=>e.value).join(' / ')">Save baseline</button><p id=saved></p><p id=why></p></section></div>`}
+function lab(i){return `<div class=split><section class="panel graph"><div class=row><button id=view onclick="three=!three;draw()" ${[15,18].includes(i)?'hidden style="display:none"':''}>3D view</button><div id=tools>Drag to rotate <button onclick="zoom=Math.max(.5,zoom-.15);draw()">−</button> <button onclick="zoom=Math.min(2,zoom+.15);draw()">+</button></div></div>${timeline()}<canvas id=plot aria-label="Interactive algorithm plot"></canvas><input aria-label="Step timeline" type=range min=0 max=12 id=timebar oninput="seek(value)"><div class="row controls"><button class=primary id=play onclick="play()">Play</button><button onclick="seek(tick-1)">Back</button><button onclick="seek(tick+1)">Step</button><button onclick="stop();direction=1;tick=0;draw()">Reset</button><span id=step></span></div></section><section class=panel><small>What-if playground</small><h3>Experiment settings</h3>${specs[i-8].map(slider).join('')}<div class=notice id=stat></div><button onclick="$('#saved').textContent='Baseline · '+$('#stat').textContent+' · '+Array.from(document.querySelectorAll('.param'),e=>e.value).join(' / ')">Save baseline</button><p id=saved></p><p id=why></p><label><input type=checkbox id=auto onchange="pref.auto=checked;persist();if(!checked)stop();else if(!timer)play()"> Auto-play on open</label></section></div>`}

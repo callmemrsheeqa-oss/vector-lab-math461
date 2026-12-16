@@ -50,3 +50,9 @@ Use Settings → Pages → Deploy from a branch → main → / (root). All asset
 Drag the home surface or focus it and use arrow keys. Zoom, pause or reset the view with its controls. The decorative particle network adapts the author's supplier comparison background. Reduced-motion preferences disable ambient movement.
 
 Each interactive algorithm opens in an automatic forward/reverse demonstration. The loop revisits earlier steps and varies one input. Pause freezes the current state. Changing a setting also pauses playback for manual experiments. Reset returns to step zero with current settings. Play resumes the demonstration. Reverse playback visualizes earlier states, not reverse training.
+
+## Studio edition
+
+The menu tracks completion, bookmarks and quiz answers in local storage. Switch between Auto demo, Algorithm steps (fixed data), and What-if sweep (fixed step). Change playback speed, scrub the timeline or export the plot. In Linear regression, the 3D mesh charts log(1 + mean squared error) over slope and intercept. Each worked walkthrough is an independent example.
+
+Race runs three fresh classifiers on class-stratified splits seeded at 461. Rounding each class separately can produce a slightly different holdout size from the Python results. Distances use training-only z-scores. The centroid baseline assigns the nearest class mean. Simple CSV inputs stay in the browser. Supply a header, numeric predictors and one label column (2–20 classes, at least four observations per class). No quoted commas. The site stores preferences, not uploaded rows.

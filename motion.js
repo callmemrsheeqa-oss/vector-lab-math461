@@ -188,7 +188,7 @@ function surface(canvas){
   for(let i=-44;i<=44;i++)for(let j=-44;j<=44;j++){
     const x=i/44,y=j/44,u=(x+y)*.71,v=(x-y)*.71;
     const h=162*Math.exp(-((u-.29)**2*6+(v+.16)**2*4))+83*Math.exp(-((u+.62)**2*9+(v-.2)**2*9))-36*Math.exp(-((u+.12)**2*11+(v-.46)**2*7));
-    mesh.push([x,y,h,h>112?'#ff6829':h>91?'#ff9551':h>32?'#163fcb':'#3772f0']);
+    mesh.push([x,y,h,h>112?'#ff803e':h>91?'#ffbc72':h>32?'#55b7ff':'#4489fc']);
   }
   let yaw=.785,pitch=.45,scale=1,last=0,drag=null,auto=!matchMedia('(prefers-reduced-motion: reduce)').matches;
   function paint(){
@@ -196,8 +196,8 @@ function surface(canvas){
     const co=Math.cos(yaw),si=Math.sin(yaw),z=Math.sin(pitch),lift=Math.cos(pitch);
     const pos=(x,y,h=0)=>[310+(x*co+y*si)*203*scale,229+((x*si-y*co)*155*z-h*lift)*scale];
     for(let i=-10;i<=10;i++){
-      line(...pos(i/10,-1,-34),...pos(i/10,1,-34),'#b6ccf590');
-      line(...pos(-1,i/10,-34),...pos(1,i/10,-34),'#b6ccf590');
+      line(...pos(i/10,-1,-34),...pos(i/10,1,-34),'#5b90dd57');
+      line(...pos(-1,i/10,-34),...pos(1,i/10,-34),'#5b90dd57');
     }
     for(const [x,y,h,col] of mesh)pt(...pos(x,y,h),(1.52+h*.004)*scale,col);
     playButton.textContent=auto?'Pause':'Rotate';

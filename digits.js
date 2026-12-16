@@ -28,9 +28,9 @@ window.addEventListener('pagehide',close461)
 function openStudio(){
 const root=$('#hand')
 root.innerHTML=`<div class="row between"><div><small>Semester project · Computer vision</small><h1>Handwriting Studio</h1></div><div class="tabs modes"><button id=advanced class=primary>Advanced · CNN</button><button id=basic>Educational · KNN</button></div></div>
-<div class=split><section class=panel><div class="row tools"><button id=drawInk>Draw</button><button id=chooseFile>Upload image</button><button id=useCam>Camera</button><input id=localFile type=file hidden accept="image/png,image/jpeg,image/webp"></div>
+<div class=split><section class=panel><div class="row tools"><button id=drawInk>Draw</button><button id=chooseFile>Upload image</button><button id=useCam>Camera</button><button type="button" id=clearInk class="primary">New / Clear</button><style>@media(max-width:520px){#hand .row.tools:first-child{display:grid;grid-template-columns:1fr 1fr}#hand .row.tools:first-child button{min-height:42px}}</style><input id=localFile type=file hidden accept="image/png,image/jpeg,image/webp"></div>
 <p id=tip></p><div class=paper><canvas width=840 height=400 id=paper aria-label="Draw separated digits here"></canvas><video id=live muted playsinline autoplay hidden></video></div>
-<div class="row tools"><button id=snap class=primary hidden>Capture</button><button id=cancelCam hidden>Cancel</button><button id=clearInk>Clear</button><button id=example>Try 786</button><button id=original>Test digit</button></div>
+<div class="row tools"><button id=snap class=primary hidden>Capture</button><button id=cancelCam hidden>Cancel</button><button id=example>Try 786</button><button id=original>Test digit</button></div>
 <div id=photoControls hidden><label>Ink threshold <output id=level></output><input type=range min=1 max=254 id=cut></label><div class=row><button id=flip>Invert ink</button><button id=autoCut>Auto threshold</button></div></div>
 <p class=muted>One row of digits, with clear gaps. Use plain paper and even light. Processing stays on this device.</p></section>
 <section class=panel><small>Recognition result</small><div id=digitsOut aria-live=polite></div><div id=inspect></div></section></div>
@@ -44,7 +44,7 @@ function clearPaper(){
  ctx.fillStyle='white';ctx.fillRect(0,0,W,H);ctx.lineWidth=19;ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle='#111827'
 }
 function empty(msg){el('digitsOut').innerHTML='<h2>—</h2><p>'+msg+'</p>';el('inspect').replaceChildren();el('stages').hidden=true}
-function reset(){stamp++;kind='draw';endCam();clearPaper();source=exact=actual=null;selected=0;regions=[];cut=128;dark=true;tip('Draw one digit or a short number. Leave a gap between digits.');empty('Draw, upload a photo or try the sample.')}
+function reset(){stamp++;dirty=false;kind='draw';endCam();clearPaper();ctx.beginPath();gray=mask=boxes=null;el('localFile').value='';root.querySelector('.pipeline').replaceChildren();el('pipeText').textContent='';source=exact=actual=null;selected=0;regions=[];cut=128;dark=true;tip('Draw one digit or a short number. Leave a gap between digits.');empty('Draw, upload a photo or try the sample.')}
 function loadRaster(im){
  kind='photo';endCam();source=im;actual=exact=null;selected=0;clearPaper()
  let w=im.videoWidth||im.width,h=im.videoHeight||im.height,s=Math.min(W/w,H/h)
